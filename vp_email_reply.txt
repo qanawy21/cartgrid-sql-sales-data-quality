@@ -1,0 +1,38 @@
+Subject: End-of-Month Executive Sales Report & Data Quality Findings
+
+Dear VP of Operations,
+
+Please find attached the end-of-month executive sales report (exported as `report_export.csv`), as requested. This report consolidates our customer, order, and product data, specifically highlighting our high-value customers (total purchases > $50) with completed transactions in the Tech categories.
+
+While compiling this report, Elena and I also investigated the recent concerns raised by the customer service team regarding disconnected transactions. I ran a structural data quality check on our production tables and identified a specific issue with "orphan" records—these are active orders in our system that are not linked to any valid customer profile.
+
+Here are the specific findings from my analysis:
+
+### 1. Data Quality Findings
+**Total Orphan Records Found:** 
+3 orphan order records were found in the `orders` table:
+- Order ID 48 (2023-11-16) — references non-existent `customer_id` 999 (4K Monitor, Completed, $350.00)
+- Order ID 49 (2023-11-17) — references non-existent `customer_id` 888 (SoundMax Headphones, Completed, $150.00)
+- Order ID 50 (2023-11-18) — references non-existent `customer_id` 777 (Gaming Console, Completed, $450.00)
+
+This occurred because `orders.customer_id` currently lacks a foreign key constraint enforcing that every order points to a valid `customers.id`.
+
+### 2. Methodology & Technical Breakdown
+**Why these records were previously hidden:** 
+In simple terms, our standard sales report uses an `INNER JOIN` to connect `customers` and `orders`. An `INNER JOIN` works like a strict two-way match: it only includes an order in the results if its `customer_id` matches a real customer `id` in the `customers` table. Because customer IDs 999, 888, and 777 do not exist in `customers`, the `INNER JOIN` silently excluded all 3 orphan orders from the consolidated sales report.
+
+To uncover them, I ran a separate query starting from `orders` and using a `LEFT JOIN` to `customers`. Unlike an `INNER JOIN`, a `LEFT JOIN` keeps every single row from the left table (`orders`), even when there is no matching record in the right table (`customers`). Whenever an order has no matching customer, the database fills the customer columns with `NULL` (empty) values—allowing us to pinpoint all 3 disconnected orders by filtering for rows where the joined customer ID is `NULL` (`WHERE C.id IS NULL`).
+
+### 3. Reporting Impact
+**How this affects our reporting:** 
+- **Total Row Count Impact:** Out of 50 total rows in the `orders` table, standard `INNER JOIN` reporting immediately drops these 3 orphan rows, leaving only 47 valid customer-linked orders (which roll up into the 18 high-value customer rows exported in `report_export.csv`).
+- **Revenue Reporting Impact:** All 3 dropped orphan orders are `Completed` purchases in `Tech` categories over $50, representing **$950.00** in real transaction volume ($350.00 + $150.00 + $450.00). While `report_export.csv` accurately reports **$11,670.00** in attributed sales across our 18 verified high-value customers, omitting the 3 orphan records understates total completed Tech sales volume ($12,620.00 across all 40 completed Tech orders) by $950.00 until those orders are reconciled.
+
+I have included my SQL script (`sales_report_queries.sql`) which details both the consolidated sales query and the specific data quality check used to isolate these orphan records.
+
+Please let me know if you would like me to work with the data engineering team to quarantine or patch these disconnected order records and add a foreign key constraint before we finalize the quarterly earnings.
+
+Best regards,
+
+Mahmoud Shehto
+Junior Database Analyst, CartGrid E-commerce
